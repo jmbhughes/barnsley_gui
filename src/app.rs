@@ -1,20 +1,23 @@
 use std::sync::mpsc::{channel, Receiver, Sender};
 
 use barnsley::animation::AnimationSequence;
-use barnsley::config::{Config, ImageSettings, EvaluationSettings, self};
+use barnsley::config::{Config, EvaluationSettings, ImageSettings};
 use barnsley::ifs::IFS;
 use barnsley::image::Image;
 use barnsley::transform::{
-    AffineTransform, LinearTransform, Transform, Transformable, InverseJuliaTransform,
+    AffineTransform, InverseJuliaTransform, LinearTransform, Transform, Transformable,
 };
 use barnsley::util::Color;
-use egui::{self, Ui, Vec2, FontId, RichText};
+use egui::{self, FontId, RichText, Ui, Vec2};
 use egui_extras::install_image_loaders;
-use std::fs::{File, self};
+#[cfg(not(target_arch = "wasm32"))]
+use std::fs::{self, File};
+#[cfg(target_arch = "wasm32")]
 use std::future::Future;
 //use core::slice::SlicePattern;
-use std::sync::Arc;
-use std::io::{Cursor, Write, Read};
+use std::io::Cursor;
+#[cfg(not(target_arch = "wasm32"))]
+use std::io::Read;
 use strum::IntoEnumIterator;
 
 use crate::transform::Visualize;
@@ -38,14 +41,90 @@ pub struct MyApp {
 impl Default for MyApp {
     fn default() -> Self {
         let mut ifs_vec = vec![IFS::new(), IFS::new()];
-        ifs_vec[0].add_transform(LinearTransform::new(0.07927406, 0.4419875, -0.64647937, 0.19174504,Color{r: 0.13267994, g: 0.49911928, b:0.9295654},0.93828845).into());
-        ifs_vec[0].add_transform(InverseJuliaTransform::new(1.1700816, 2.9560707, Color{r: 0.9284186, g: 0.4638964, b:0.20791459}, 0.95615274).into());
-        ifs_vec[0].add_transform(InverseJuliaTransform::new(1.0998807, 1.9877317, Color{r: 0.41831225, g: 0.5540522, b:0.46177816}, 1.0506994).into());
+        ifs_vec[0].add_transform(
+            LinearTransform::new(
+                0.07927406,
+                0.4419875,
+                -0.64647937,
+                0.19174504,
+                Color {
+                    r: 0.13267994,
+                    g: 0.49911928,
+                    b: 0.9295654,
+                },
+                0.93828845,
+            )
+            .into(),
+        );
+        ifs_vec[0].add_transform(
+            InverseJuliaTransform::new(
+                1.1700816,
+                2.9560707,
+                Color {
+                    r: 0.9284186,
+                    g: 0.4638964,
+                    b: 0.20791459,
+                },
+                0.95615274,
+            )
+            .into(),
+        );
+        ifs_vec[0].add_transform(
+            InverseJuliaTransform::new(
+                1.0998807,
+                1.9877317,
+                Color {
+                    r: 0.41831225,
+                    g: 0.5540522,
+                    b: 0.46177816,
+                },
+                1.0506994,
+            )
+            .into(),
+        );
 
         ifs_vec[1] = IFS::new();
-        ifs_vec[1].add_transform(LinearTransform::new(0.07927406, 0.4419875, -0.64647937, 0.19174504,Color{r: 0.13267994, g: 0.49911928, b:0.9295654},0.93828845).into());
-        ifs_vec[1].add_transform(InverseJuliaTransform::new(1.1700816, 2.9560707, Color{r: 0.9284186, g: 0.4638964, b:0.20791459}, 0.95615274).into());
-        ifs_vec[1].add_transform(InverseJuliaTransform::new(1.0998807, 1.9877317, Color{r: 0.41831225, g: 0.5540522, b:0.46177816}, 1.0506994).into());
+        ifs_vec[1].add_transform(
+            LinearTransform::new(
+                0.07927406,
+                0.4419875,
+                -0.64647937,
+                0.19174504,
+                Color {
+                    r: 0.13267994,
+                    g: 0.49911928,
+                    b: 0.9295654,
+                },
+                0.93828845,
+            )
+            .into(),
+        );
+        ifs_vec[1].add_transform(
+            InverseJuliaTransform::new(
+                1.1700816,
+                2.9560707,
+                Color {
+                    r: 0.9284186,
+                    g: 0.4638964,
+                    b: 0.20791459,
+                },
+                0.95615274,
+            )
+            .into(),
+        );
+        ifs_vec[1].add_transform(
+            InverseJuliaTransform::new(
+                1.0998807,
+                1.9877317,
+                Color {
+                    r: 0.41831225,
+                    g: 0.5540522,
+                    b: 0.46177816,
+                },
+                1.0506994,
+            )
+            .into(),
+        );
 
         Self {
             animation_sequence: AnimationSequence {
@@ -69,7 +148,7 @@ impl Default for MyApp {
 
 impl MyApp {
     fn render_transform_ui(&mut self, ui: &mut Ui, index: usize) {
-        let show_delete = self.animation_sequence.ifs_vec.get(0).unwrap().len() > 1;
+        let show_delete = self.animation_sequence.ifs_vec.first().unwrap().len() > 1;
         for (transform_counter, transform) in &mut self
             .animation_sequence
             .ifs_vec
@@ -80,12 +159,20 @@ impl MyApp {
             .enumerate()
         {
             let (rerender_update, delete_trigger_update) = match transform {
-                Transform::LinearTransform(t) => t.ui(ui, format!("Linear: {transform_counter}"), show_delete),
-                Transform::AffineTransform(t) => t.ui(ui, format!("Affine: {transform_counter}"), show_delete),
-                Transform::MoebiusTransform(t) => t.ui(ui, format!("Moebius: {transform_counter}"), show_delete),
-                Transform::InverseJuliaTransform(t) => {
-                    t.ui(ui, format!("InverseJulia: {transform_counter}"), show_delete)
+                Transform::LinearTransform(t) => {
+                    t.ui(ui, format!("Linear: {transform_counter}"), show_delete)
                 }
+                Transform::AffineTransform(t) => {
+                    t.ui(ui, format!("Affine: {transform_counter}"), show_delete)
+                }
+                Transform::MoebiusTransform(t) => {
+                    t.ui(ui, format!("Moebius: {transform_counter}"), show_delete)
+                }
+                Transform::InverseJuliaTransform(t) => t.ui(
+                    ui,
+                    format!("InverseJulia: {transform_counter}"),
+                    show_delete,
+                ),
             };
 
             self.rerender |= rerender_update;
@@ -126,9 +213,47 @@ impl eframe::App for MyApp {
             self.animation_sequence.ifs_vec[0] = ifs0;
 
             let mut target_ifs = IFS::new();
-            target_ifs.add_transform(LinearTransform::new(0.07927406, 0.4419875, -0.64647937, 0.19174504,Color{r: 0.13267994, g: 0.49911928, b:0.9295654},0.93828845).into());
-            target_ifs.add_transform(InverseJuliaTransform::new(1.1700816, 2.9560707, Color{r: 0.9284186, g: 0.4638964, b:0.20791459}, 0.95615274).into());
-            target_ifs.add_transform(InverseJuliaTransform::new(1.0998807, 1.9877317, Color{r: 0.41831225, g: 0.5540522, b:0.46177816}, 1.0506994).into());
+            target_ifs.add_transform(
+                LinearTransform::new(
+                    0.07927406,
+                    0.4419875,
+                    -0.64647937,
+                    0.19174504,
+                    Color {
+                        r: 0.13267994,
+                        g: 0.49911928,
+                        b: 0.9295654,
+                    },
+                    0.93828845,
+                )
+                .into(),
+            );
+            target_ifs.add_transform(
+                InverseJuliaTransform::new(
+                    1.1700816,
+                    2.9560707,
+                    Color {
+                        r: 0.9284186,
+                        g: 0.4638964,
+                        b: 0.20791459,
+                    },
+                    0.95615274,
+                )
+                .into(),
+            );
+            target_ifs.add_transform(
+                InverseJuliaTransform::new(
+                    1.0998807,
+                    1.9877317,
+                    Color {
+                        r: 0.41831225,
+                        g: 0.5540522,
+                        b: 0.46177816,
+                    },
+                    1.0506994,
+                )
+                .into(),
+            );
 
             self.animation_sequence.ifs_vec[1] = target_ifs;
             self.width = config.image_settings.width as usize;
@@ -155,7 +280,7 @@ impl eframe::App for MyApp {
                     // for ifs in self.animation_sequence.ifs_vec.iter_mut() {
                     //     ifs.randomize();
                     // }
-                    
+
                     self.animation_sequence.ifs_vec.get_mut(0).unwrap().randomize();
 
                     self.rendered_image = self.animation_sequence.animate_single_step(
@@ -169,8 +294,8 @@ impl eframe::App for MyApp {
 
                 #[cfg(not(target_arch = "wasm32"))]
                 if ui.button("Open parameters").clicked() {
-                    let path = rfd::FileDialog::new().add_filter("json", &["json"]).pick_file().unwrap(); 
-                    
+                    let path = rfd::FileDialog::new().add_filter("json", &["json"]).pick_file().unwrap();
+
                     let mut file = File::open(path).unwrap();
                     let mut data = String::new();
                     file.read_to_string(&mut data).unwrap();
@@ -204,21 +329,21 @@ impl eframe::App for MyApp {
                     let buffer = array_to_image(self.rendered_image.to_u8(save_scale));
                     let _ = buffer.write_to(&mut Cursor::new(&mut bytes), image::ImageOutputFormat::Png);
 
-                    let file = rfd::FileDialog::new().add_filter("png", &["png"]).save_file().unwrap(); 
-                    
-                    let _ = image::save_buffer(file.to_str().unwrap(), 
-                        &buffer, 
-                        self.height as u32, 
-                        self.width as u32, 
+                    let file = rfd::FileDialog::new().add_filter("png", &["png"]).save_file().unwrap();
+
+                    let _ = image::save_buffer(file.to_str().unwrap(),
+                        &buffer,
+                        self.height as u32,
+                        self.width as u32,
                         image::ColorType::Rgb8);
                 }
 
                 #[cfg(not(target_arch = "wasm32"))]
                 if ui.button("Save parameters").clicked() {
-                    let path = rfd::FileDialog::new().add_filter("json", &["json"]).save_file().unwrap(); 
-                    
+                    let path = rfd::FileDialog::new().add_filter("json", &["json"]).save_file().unwrap();
+
                     let config = Config {
-                        image_settings: ImageSettings{ 
+                        image_settings: ImageSettings{
                             width: self.width as u32,
                             height: self.height as u32,
                             path: "empty.png".into()
@@ -227,10 +352,10 @@ impl eframe::App for MyApp {
                             num_iterations: self.num_iterations as u32,
                             num_points: self.num_points as u32
                         },
-                        transforms: self.animation_sequence.ifs_vec.get(0).unwrap().transforms.clone()
+                        transforms: self.animation_sequence.ifs_vec.first().unwrap().transforms.clone()
                     };
 
-                
+
                     let _ = File::create(path.to_str().unwrap()).unwrap();
                     fs::write(path.to_str().unwrap(), serde_json::to_string(&config).unwrap()).unwrap();
                 }
@@ -294,19 +419,19 @@ impl eframe::App for MyApp {
                         1.max((self.num_points * self.num_iterations) / (self.width * self.height));
                     let buffer = array_to_image(self.rendered_image.to_u8(save_scale));
                     let _ = buffer.write_to(&mut Cursor::new(&mut bytes), image::ImageOutputFormat::Png);
-                    
+
                     let future = async move {
                         let file = rfd::AsyncFileDialog::new().add_filter("png", &["png"]).save_file().await;
                         file.unwrap().write(&bytes).await
                     };
-                    let data = async_std::task::block_on(future);
+                    async_std::task::block_on(future);
                     ui.close_menu();
                 }
 
                 #[cfg(target_arch = "wasm32")]
-                if ui.button("Save parameters").clicked() {                    
+                if ui.button("Save parameters").clicked() {
                     let config = Config {
-                        image_settings: ImageSettings{ 
+                        image_settings: ImageSettings{
                             width: self.width as u32,
                             height: self.height as u32,
                             path: "empty.png".into()
@@ -315,16 +440,16 @@ impl eframe::App for MyApp {
                             num_iterations: self.num_iterations as u32,
                             num_points: self.num_points as u32
                         },
-                        transforms: self.animation_sequence.ifs_vec.get(0).unwrap().transforms.clone()
+                        transforms: self.animation_sequence.ifs_vec.first().unwrap().transforms.clone()
                     };
 
                     let future = async move {
                         let file = rfd::AsyncFileDialog::new().add_filter("json", &["json"]).save_file().await;
-                        file.unwrap().write(&serde_json::to_vec(&config).unwrap().as_slice()).await
+                        file.unwrap().write(serde_json::to_vec(&config).unwrap().as_slice()).await
                     };
-                    let data = async_std::task::block_on(future);
+                    async_std::task::block_on(future);
                     ui.close_menu();
-            
+
                 }
 
                 ui.separator();
@@ -372,7 +497,7 @@ impl eframe::App for MyApp {
                 }
 
                 if self.delete_triggered {
-                    if self.animation_sequence.ifs_vec.get(0).unwrap().len() > 1 {
+                    if self.animation_sequence.ifs_vec.first().unwrap().len() > 1 {
                         for ifs in self.animation_sequence.ifs_vec.iter_mut() {
                             ifs.delete_transform(self.transform_to_delete);
                         }
@@ -386,7 +511,7 @@ impl eframe::App for MyApp {
                         );
                     } else {  // cannot delete since there's only one transform left
                         self.delete_triggered = false;
-                    } 
+                    }
                 }
                 ui.separator();
                 ui.heading("Add transform");
