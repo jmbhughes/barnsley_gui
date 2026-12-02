@@ -10,7 +10,7 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "Barnsley",
         native_options,
-        Box::new(|_| Box::<barnsley_gui::MyApp>::default()),
+        Box::new(|_| Ok(Box::<barnsley_gui::MyApp>::default())),
     )
 }
 
@@ -23,11 +23,23 @@ fn main() {
     let web_options = eframe::WebOptions::default();
 
     wasm_bindgen_futures::spawn_local(async {
+        use eframe::wasm_bindgen::JsCast as _;
+
+        let document = web_sys::window()
+            .expect("no window")
+            .document()
+            .expect("no document");
+        let canvas = document
+            .get_element_by_id("the_canvas_id") // hardcoded in index.html
+            .expect("failed to find the_canvas_id")
+            .dyn_into::<web_sys::HtmlCanvasElement>()
+            .expect("the_canvas_id was not a HtmlCanvasElement");
+
         eframe::WebRunner::new()
             .start(
-                "the_canvas_id", // hardcode it
+                canvas,
                 web_options,
-                Box::new(|_cc| Box::<barnsley_gui::MyApp>::default()),
+                Box::new(|_cc| Ok(Box::<barnsley_gui::MyApp>::default())),
             )
             .await
             .expect("failed to start eframe");
