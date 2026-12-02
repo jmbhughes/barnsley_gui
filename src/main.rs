@@ -10,7 +10,10 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "Barnsley",
         native_options,
-        Box::new(|_| Ok(Box::<barnsley_gui::MyApp>::default())),
+        Box::new(|cc| {
+            barnsley_gui::style::apply(&cc.egui_ctx);
+            Ok(Box::<barnsley_gui::MyApp>::default())
+        }),
     )
 }
 
@@ -39,7 +42,10 @@ fn main() {
             .start(
                 canvas,
                 web_options,
-                Box::new(|_cc| Ok(Box::<barnsley_gui::MyApp>::default())),
+                Box::new(|cc| {
+                    barnsley_gui::style::apply(&cc.egui_ctx);
+                    Ok(Box::<barnsley_gui::MyApp>::default())
+                }),
             )
             .await
             .expect("failed to start eframe");
