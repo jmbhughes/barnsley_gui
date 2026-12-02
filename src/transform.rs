@@ -72,10 +72,8 @@ impl Visualize for LinearTransform {
                 }
             });
 
-            if show_delete {
-                if ui.button(format!("delete {}", label)).clicked() {
-                    delete_triggered = true;
-                }
+            if show_delete && ui.button(format!("delete {}", label)).clicked() {
+                delete_triggered = true;
             }
         });
         (rerender, delete_triggered)
@@ -160,11 +158,9 @@ impl Visualize for AffineTransform {
                 }
             });
 
-            if show_delete {
-                if ui.button(format!("delete {}", label)).clicked() {
-                    delete_triggered = true;
-                }
-            }   
+            if show_delete && ui.button(format!("delete {}", label)).clicked() {
+                delete_triggered = true;
+            }
         });
         (rerender, delete_triggered)
     }
@@ -264,10 +260,8 @@ impl Visualize for MoebiusTransform {
                 }
             });
 
-            if show_delete {
-                if ui.button(format!("delete {}", label)).clicked() {
-                    delete_triggered = true;
-                }
+            if show_delete && ui.button(format!("delete {}", label)).clicked() {
+                delete_triggered = true;
             }
         });
         (rerender, delete_triggered)
@@ -320,10 +314,8 @@ impl Visualize for InverseJuliaTransform {
                 }
             });
 
-            if show_delete {
-                if ui.button(format!("delete {}", label)).clicked() {
-                    delete_triggered = true;
-                }
+            if show_delete && ui.button(format!("delete {}", label)).clicked() {
+                delete_triggered = true;
             }
         });
         (rerender, delete_triggered)
