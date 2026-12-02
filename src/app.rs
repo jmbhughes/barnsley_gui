@@ -199,8 +199,8 @@ fn array_to_image(arr: Array3<u8>) -> RgbImage {
 }
 
 impl eframe::App for MyApp {
-    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        install_image_loaders(ctx);
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        install_image_loaders(ui.ctx());
 
         if let Ok(text) = self.text_channel.1.try_recv() {
             let config: Config = serde_json::from_str(&text).unwrap();
@@ -263,9 +263,9 @@ impl eframe::App for MyApp {
             self.rerender = true;
         }
 
-        egui::SidePanel::left("controls")
-            .exact_width(400.0)
-            .show(ctx, |ui| {
+        egui::Panel::left("controls")
+            .exact_size(400.0)
+            .show(ui, |ui| {
                 ui.label(RichText::new("Welcome to Barnsley!").font(FontId::proportional(30.0)));
                 ui.label("This tool allows you to explore iterated function systems (IFS). These are mathematical structures related to fractals.");
                 ui.label("To start, try clicking the 'Randomize' button. Then, experiment with changing parameters or adding/deleting transforms.");
@@ -327,7 +327,7 @@ impl eframe::App for MyApp {
                     let save_scale =
                         1.max((self.num_points * self.num_iterations) / (self.width * self.height));
                     let buffer = array_to_image(self.rendered_image.to_u8(save_scale));
-                    let _ = buffer.write_to(&mut Cursor::new(&mut bytes), image::ImageOutputFormat::Png);
+                    let _ = buffer.write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png);
 
                     let file = rfd::FileDialog::new().add_filter("png", &["png"]).save_file().unwrap();
 
@@ -418,14 +418,14 @@ impl eframe::App for MyApp {
                     let save_scale =
                         1.max((self.num_points * self.num_iterations) / (self.width * self.height));
                     let buffer = array_to_image(self.rendered_image.to_u8(save_scale));
-                    let _ = buffer.write_to(&mut Cursor::new(&mut bytes), image::ImageOutputFormat::Png);
+                    let _ = buffer.write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png);
 
                     let future = async move {
                         let file = rfd::AsyncFileDialog::new().add_filter("png", &["png"]).save_file().await;
                         file.unwrap().write(&bytes).await
                     };
                     async_std::task::block_on(future);
-                    ui.close_menu();
+                    ui.close();
                 }
 
                 #[cfg(target_arch = "wasm32")]
@@ -448,7 +448,7 @@ impl eframe::App for MyApp {
                         file.unwrap().write(serde_json::to_vec(&config).unwrap().as_slice()).await
                     };
                     async_std::task::block_on(future);
-                    ui.close_menu();
+                    ui.close();
 
                 }
 
@@ -543,12 +543,12 @@ impl eframe::App for MyApp {
                 ui.end_row();
             });
 
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
             let mut bytes: Vec<u8> = Vec::new();
             let save_scale =
                 1.max((self.num_points * self.num_iterations) / (self.width * self.height));
             let buffer = array_to_image(self.rendered_image.to_u8(save_scale));
-            let _ = buffer.write_to(&mut Cursor::new(&mut bytes), image::ImageOutputFormat::Png);
+            let _ = buffer.write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png);
             ui.ctx().forget_image("bytes://ifs.png"); // since uris are cached, we have to clear it
             ui.add(
                 egui::Image::from_bytes("bytes://ifs.png", bytes)
