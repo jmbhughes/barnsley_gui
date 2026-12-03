@@ -266,17 +266,40 @@ impl eframe::App for MyApp {
         egui::Panel::left("controls")
             .exact_size(400.0)
             .show(ui, |ui| {
-                ui.label(RichText::new("Welcome to Barnsley!").font(FontId::proportional(30.0)));
-                ui.label("This tool allows you to explore iterated function systems (IFS). These are mathematical structures related to fractals.");
-                ui.label("To start, try clicking the 'Randomize' button. Then, experiment with changing parameters or adding/deleting transforms.");
+                // Scroll so the transform list stays reachable on short screens.
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.add_space(6.0);
+                ui.label(RichText::new("Barnsley").font(FontId::proportional(32.0)).strong());
+                ui.label(RichText::new("A fractal explorer for iterated function systems").color(crate::style::MUTED));
+                ui.add_space(4.0);
+                ui.label("An iterated function system is a small set of simple transforms. Barnsley drops a point on the page, moves it with one transform after another, picked at random, and colors every spot it lands on. Repeat that many thousands of times and a fractal appears.");
 
-                ui.hyperlink_to("See a short user guide", "https://jmbhughes.com/blog/barnsley/");
-                ui.hyperlink_to("See the Rust code", "https://github.com/jmbhughes/barnsley");
-                ui.hyperlink_to("Made by Marcus Hughes", "https://jmbhughes.com/");
+                egui::CollapsingHeader::new("How to use it")
+                    .default_open(true)
+                    .show(ui, |ui| {
+                        ui.label("• Press Randomize for a fresh set of transforms. Keep pressing until something catches your eye.");
+                        ui.label("• Open a transform under Transforms to change its numbers, color and weight. The picture redraws as you drag.");
+                        ui.label("• Weight sets how often a transform is picked, so heavier transforms show up more.");
+                        ui.label("• Add a new transform at the bottom, or delete one from inside it.");
+                        ui.label("• More points and iterations give a smoother picture, but take longer to draw.");
+                        ui.label("• Save image downloads a PNG. Save parameters downloads a JSON file you can load again later with Open parameters.");
+                    });
+
+                ui.horizontal_wrapped(|ui| {
+                    ui.hyperlink_to("User guide", "https://jmbhughes.com/blog/barnsley/");
+                    ui.label("·");
+                    ui.hyperlink_to("Source code", "https://github.com/jmbhughes/barnsley_gui");
+                    ui.label("·");
+                    ui.hyperlink_to("Rust library", "https://github.com/jmbhughes/barnsley");
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("Made by").color(crate::style::MUTED));
+                    ui.hyperlink_to("Marcus Hughes", "https://jmbhughes.com/");
+                });
 
                 ui.separator();
                 ui.heading("Create");
-                if ui.button("Randomize").clicked() {
+                if ui.button(RichText::new("Randomize").strong()).clicked() {
                     // for ifs in self.animation_sequence.ifs_vec.iter_mut() {
                     //     ifs.randomize();
                     // }
@@ -454,6 +477,11 @@ impl eframe::App for MyApp {
 
                 ui.separator();
                 ui.heading("Generation controls");
+                ui.label(
+                    RichText::new("Points: how many starting points. Iterations: how many steps each point takes.")
+                        .color(crate::style::MUTED)
+                        .small(),
+                );
                 if ui
                     .add(egui::Slider::new(&mut self.width, 1..=4096).text("Height"))
                     .changed()
@@ -482,6 +510,11 @@ impl eframe::App for MyApp {
                 // Render transform UI
                 ui.separator();
                 ui.heading("Transforms");
+                ui.label(
+                    RichText::new("Click a transform to open its settings.")
+                        .color(crate::style::MUTED)
+                        .small(),
+                );
                 self.render_transform_ui(ui, 0);
 
                 if self.rerender {
@@ -541,21 +574,30 @@ impl eframe::App for MyApp {
                 }
 
                 ui.end_row();
+                });
             });
 
-        egui::CentralPanel::default().show(ui, |ui| {
-            let mut bytes: Vec<u8> = Vec::new();
-            let save_scale =
-                1.max((self.num_points * self.num_iterations) / (self.width * self.height));
-            let buffer = array_to_image(self.rendered_image.to_u8(save_scale));
-            let _ = buffer.write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png);
-            ui.ctx().forget_image("bytes://ifs.png"); // since uris are cached, we have to clear it
-            ui.add(
-                egui::Image::from_bytes("bytes://ifs.png", bytes)
-                    .max_size(Vec2::new(10000.0, 10000.0))
-                    .fit_to_exact_size(Vec2::new(self.height as f32, self.width as f32)),
-            );
-        });
+        egui::CentralPanel::default()
+            .frame(egui::Frame::central_panel(ui.style()).fill(crate::style::CANVAS))
+            .show(ui, |ui| {
+                let mut bytes: Vec<u8> = Vec::new();
+                let save_scale =
+                    1.max((self.num_points * self.num_iterations) / (self.width * self.height));
+                let buffer = array_to_image(self.rendered_image.to_u8(save_scale));
+                let _ = buffer.write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png);
+                ui.ctx().forget_image("bytes://ifs.png"); // since uris are cached, we have to clear it
+
+                // Scale the picture to fit the space next to the controls, keeping its shape.
+                let image_size = Vec2::new(self.height as f32, self.width as f32);
+                let available = ui.available_size();
+                let scale = (available.x / image_size.x).min(available.y / image_size.y);
+                ui.centered_and_justified(|ui| {
+                    ui.add(
+                        egui::Image::from_bytes("bytes://ifs.png", bytes)
+                            .fit_to_exact_size(image_size * scale),
+                    );
+                });
+            });
     }
 }
 
