@@ -120,7 +120,7 @@ impl Visualize for AffineTransform {
 
             ui.horizontal(|ui| {
                 ui.label("xshift");
-                let result = ui.add(egui::Slider::new(&mut self.xshift, -2.0..=2.0));
+                let result = ui.add(egui::Slider::new(&mut self.x_shift, -2.0..=2.0));
                 if result.changed() {
                     rerender = true;
                 }
@@ -128,7 +128,7 @@ impl Visualize for AffineTransform {
 
             ui.horizontal(|ui| {
                 ui.label("yshift");
-                let result = ui.add(egui::Slider::new(&mut self.yshift, -2.0..=2.0));
+                let result = ui.add(egui::Slider::new(&mut self.y_shift, -2.0..=2.0));
                 if result.changed() {
                     rerender = true;
                 }
