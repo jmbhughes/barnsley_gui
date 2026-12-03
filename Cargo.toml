@@ -23,8 +23,7 @@ ndarray = "0.15.6"
 
 # You only need serde if you want app persistence:
 serde = { version = "1", features = ["derive"] }
-# TODO: switch back to a crates.io version once barnsley 0.3.0 is published.
-barnsley = { git = "https://github.com/jmbhughes/barnsley", branch = "main" }
+barnsley = "0.3.0"
 strum = "0.26.1"
 rfd = "0.18"
 async-std = "1.12.0"
