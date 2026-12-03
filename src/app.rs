@@ -28,6 +28,26 @@ const START: usize = 0;
 /// Index of the end transforms in the animation sequence.
 const END: usize = 1;
 
+/// The tabs of the controls panel.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Transforms,
+    Movie,
+    Quality,
+    About,
+}
+
+impl Tab {
+    fn label(self) -> &'static str {
+        match self {
+            Tab::Transforms => "Transforms",
+            Tab::Movie => "Movie",
+            Tab::Quality => "Quality",
+            Tab::About => "About",
+        }
+    }
+}
+
 /// What Save parameters writes. It is a barnsley config with the start transforms,
 /// so the barnsley command line can still read it, plus the end transforms and movie settings.
 #[derive(Serialize, Deserialize)]
@@ -61,6 +81,8 @@ pub struct MyApp {
     movie: Movie,
     /// A problem to show next to the movie buttons, such as unreadable parameters.
     movie_message: Option<String>,
+    /// The open tab of the controls panel.
+    tab: Tab,
 }
 
 fn default_ifs() -> IFS {
@@ -138,6 +160,8 @@ impl Default for MyApp {
             editing: START,
             movie: Movie::default(),
             movie_message: None,
+            // Open on About, so first-time visitors see what the app is and how to use it.
+            tab: Tab::About,
         }
     }
 }
@@ -275,41 +299,207 @@ impl MyApp {
         }
     }
 
-    /// The Movie section: which end to edit, movie settings, and Play and Save movie.
-    fn movie_ui(&mut self, ui: &mut Ui) {
+    /// The top bar: the app name, the main actions, and which end of the movie is being edited.
+    /// It stays in view on every screen size, so Randomize and Save are always one tap away.
+    fn top_bar_ui(&mut self, ui: &mut Ui, narrow: bool) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new("Barnsley")
+                    .font(FontId::proportional(if narrow { 20.0 } else { 24.0 }))
+                    .strong(),
+            );
+            ui.add_space(8.0);
+            if ui
+                .button(RichText::new("⟳ Randomize").strong())
+                .on_hover_text(
+                    "New random numbers for the end you're editing. Randomizing the start also resets the end to match it.",
+                )
+                .clicked()
+            {
+                self.randomize();
+            }
+            if narrow {
+                // Phones don't have room for every button, so the file actions share a menu.
+                ui.menu_button("Save ▾", |ui| {
+                    if ui.button("Save image").clicked() {
+                        self.save_image();
+                        ui.close();
+                    }
+                    if ui.button("Save parameters").clicked() {
+                        self.save_parameters();
+                        ui.close();
+                    }
+                    if ui.button("Open parameters").clicked() {
+                        self.open_parameters(ui.ctx());
+                        ui.close();
+                    }
+                });
+            } else {
+                if ui.button("Open parameters").clicked() {
+                    self.open_parameters(ui.ctx());
+                }
+                if ui.button("Save image").clicked() {
+                    self.save_image();
+                }
+                if ui.button("Save parameters").clicked() {
+                    self.save_parameters();
+                }
+                ui.add_space(8.0);
+            }
+            // Keep the Start/End switch together, so it wraps onto its own line as one piece.
+            ui.horizontal(|ui| {
+                if !narrow {
+                    ui.separator();
+                    ui.label(RichText::new("Editing").color(crate::style::MUTED));
+                }
+                let before = self.editing;
+                ui.selectable_value(&mut self.editing, START, "Start")
+                    .on_hover_text("Edit the transforms the movie starts from");
+                ui.selectable_value(&mut self.editing, END, "End")
+                    .on_hover_text("Edit the transforms the movie ends on");
+                if self.editing != before {
+                    self.movie.stop();
+                    self.rerender = true;
+                }
+            });
+        });
+    }
+
+    /// The tab row and the open tab's contents, which scroll on their own.
+    fn controls_ui(&mut self, ui: &mut Ui) {
+        ui.horizontal_wrapped(|ui| {
+            for tab in [Tab::Transforms, Tab::Movie, Tab::Quality, Tab::About] {
+                ui.selectable_value(&mut self.tab, tab, tab.label());
+            }
+        });
         ui.separator();
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            match self.tab {
+                Tab::Transforms => self.transforms_ui(ui),
+                Tab::Movie => self.movie_ui(ui),
+                Tab::Quality => self.quality_ui(ui),
+                Tab::About => about_ui(ui),
+            }
+            if let Some(message) = &self.movie_message {
+                ui.colored_label(egui::Color32::from_rgb(0xff, 0x80, 0x70), message);
+            }
+        });
+        self.apply_pending_changes();
+    }
+
+    /// Redraws or deletes a transform if anything this frame asked for it.
+    fn apply_pending_changes(&mut self) {
+        if self.rerender {
+            self.movie.stop();
+            self.render();
+            self.rerender = false;
+        }
+
+        if self.delete_triggered {
+            self.delete_triggered = false;
+            // Never delete the last transform.
+            if self.start_ifs().len() > 1 {
+                for ifs in self.animation_sequence.ifs_vec.iter_mut() {
+                    ifs.delete_transform(self.transform_to_delete);
+                }
+                self.movie.stop();
+                self.render();
+            }
+        }
+    }
+
+    fn randomize(&mut self) {
+        self.animation_sequence.ifs_vec[self.editing].randomize();
+        if self.editing == START {
+            self.animation_sequence.ifs_vec[END] = self.start_ifs().clone();
+        }
+        self.movie.stop();
+        self.render();
+    }
+
+    /// The Transforms tab: the transforms of the end being edited, and Add transform.
+    fn transforms_ui(&mut self, ui: &mut Ui) {
+        ui.heading(if self.editing == START {
+            "Start transforms"
+        } else {
+            "End transforms"
+        });
+        ui.label(
+            RichText::new(
+                "Click a transform to open its settings. The picture redraws as you drag.",
+            )
+            .color(crate::style::MUTED)
+            .small(),
+        );
+        self.render_transform_ui(ui, self.editing);
+
+        ui.separator();
+        ui.heading("Add transform");
+        ui.label(
+            RichText::new("New transforms are added to both the start and the end.")
+                .color(crate::style::MUTED)
+                .small(),
+        );
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt("transform_to_add")
+                .selected_text(self.selected_transform_to_add.get_name())
+                .show_ui(ui, |ui| {
+                    for t in Transform::iter() {
+                        ui.selectable_value(&mut self.selected_transform_to_add, t, t.get_name());
+                    }
+                });
+            if ui.button("Add").clicked() {
+                for ifs in &mut self.animation_sequence.ifs_vec.iter_mut() {
+                    ifs.add_transform(self.selected_transform_to_add);
+                }
+                self.movie.stop();
+                self.render();
+            }
+        });
+    }
+
+    /// The Quality tab: image size, points and iterations.
+    fn quality_ui(&mut self, ui: &mut Ui) {
+        ui.heading("Quality");
+        ui.label(
+            RichText::new(
+                "Points: how many starting points. Iterations: how many steps each point takes. More of either gives a smoother picture, but takes longer to draw.",
+            )
+            .color(crate::style::MUTED)
+            .small(),
+        );
+        let sliders = [
+            // barnsley stores `width` as image rows, so it sets the picture's height on screen.
+            ui.add(egui::Slider::new(&mut self.height, 1..=4096).text("Width")),
+            ui.add(egui::Slider::new(&mut self.width, 1..=4096).text("Height")),
+            ui.add(egui::Slider::new(&mut self.num_points, 1..=5000).text("Points")),
+            ui.add(egui::Slider::new(&mut self.num_iterations, 1..=5000).text("Iterations")),
+        ];
+        if sliders.iter().any(|s| s.changed()) {
+            self.rerender = true;
+        }
+    }
+
+    /// The Movie tab: movie settings, and Play and Save movie.
+    fn movie_ui(&mut self, ui: &mut Ui) {
         ui.heading("Movie");
         ui.label(
-            RichText::new("A movie morphs the start transforms into the end transforms.")
+            RichText::new("A movie morphs the start transforms into the end transforms. Switch between them with Start and End at the top.")
                 .color(crate::style::MUTED)
                 .small(),
         );
 
-        ui.horizontal(|ui| {
-            ui.label("Editing:");
-            let before = self.editing;
-            ui.selectable_value(&mut self.editing, START, "Start");
-            ui.selectable_value(&mut self.editing, END, "End");
-            if self.editing != before {
-                self.movie.stop();
-                self.rerender = true;
-            }
-        });
-
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .button("Copy start to end")
-                .on_hover_text(
-                    "Make the end the same as the start, then switch to End and tweak it",
-                )
-                .clicked()
-            {
-                self.animation_sequence.ifs_vec[END] = self.start_ifs().clone();
-                self.editing = END;
-                self.movie.stop();
-                self.rerender = true;
-            }
-        });
+        if ui
+            .button("Copy start to end")
+            .on_hover_text("Make the end the same as the start, then switch to End and tweak it")
+            .clicked()
+        {
+            self.animation_sequence.ifs_vec[END] = self.start_ifs().clone();
+            self.editing = END;
+            self.tab = Tab::Transforms;
+            self.movie.stop();
+            self.rerender = true;
+        }
 
         ui.add(egui::Slider::new(&mut self.movie.num_frames, 2..=240).text("Frames"));
         ui.add(egui::Slider::new(&mut self.movie.fps, 1.0..=60.0).text("Frames per second"));
@@ -343,10 +533,6 @@ impl MyApp {
                 }
             });
         }
-
-        if let Some(message) = &self.movie_message {
-            ui.colored_label(egui::Color32::from_rgb(0xff, 0x80, 0x70), message);
-        }
     }
 
     fn request_movie(&mut self, after: AfterRender, now: f64) {
@@ -363,237 +549,82 @@ impl MyApp {
         self.movie.request(&start, &end, inputs, after, now);
     }
 
-    /// The side panel: intro text, buttons, sliders and the transform list.
-    fn controls_ui(&mut self, ui: &mut Ui) {
-        ui.add_space(6.0);
-        ui.label(
-            RichText::new("Barnsley")
-                .font(FontId::proportional(32.0))
-                .strong(),
-        );
-        ui.label(
-            RichText::new("A fractal explorer for iterated function systems")
-                .color(crate::style::MUTED),
-        );
-        ui.add_space(4.0);
-        ui.label("An iterated function system is a small set of simple transforms. Barnsley drops a point on the page, moves it with one transform after another, picked at random, and colors every spot it lands on. Repeat that many thousands of times and a fractal appears.");
-
-        egui::CollapsingHeader::new("How to use it")
-            .default_open(true)
-            .show(ui, |ui| {
-                ui.label("• Press Randomize for a fresh set of transforms. Keep pressing until something catches your eye.");
-                ui.label("• Open a transform under Transforms to change its numbers, color and weight. The picture redraws as you drag.");
-                ui.label("• Weight sets how often a transform is picked, so heavier transforms show up more.");
-                ui.label("• Add a new transform at the bottom, or delete one from inside it.");
-                ui.label("• More points and iterations give a smoother picture, but take longer to draw.");
-                ui.label("• To make a movie, press Copy start to end, then tweak the End transforms. Play previews the morph and Save movie downloads a GIF.");
-                ui.label("• Save image downloads a PNG. Save parameters downloads a JSON file, with both ends of the movie, that you can load again later with Open parameters.");
-            });
-
-        ui.horizontal_wrapped(|ui| {
-            ui.hyperlink_to("User guide", "https://jmbhughes.com/blog/barnsley/");
-            ui.label("·");
-            ui.hyperlink_to("Source code", "https://github.com/jmbhughes/barnsley_gui");
-            ui.label("·");
-            ui.hyperlink_to("Rust library", "https://github.com/jmbhughes/barnsley");
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Made by").color(crate::style::MUTED));
-            ui.hyperlink_to("Marcus Hughes", "https://jmbhughes.com/");
-        });
-
-        ui.separator();
-        ui.heading("Create");
-        if ui
-            .button(RichText::new("Randomize").strong())
-            .on_hover_text(
-                "New random numbers for the end you're editing. Randomizing the start also resets the end to match it.",
-            )
-            .clicked()
+    #[cfg(not(target_arch = "wasm32"))]
+    fn open_parameters(&mut self, _ctx: &egui::Context) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("json", &["json"])
+            .pick_file()
         {
-            self.animation_sequence.ifs_vec[self.editing].randomize();
-            if self.editing == START {
-                self.animation_sequence.ifs_vec[END] = self.start_ifs().clone();
-            }
-            self.movie.stop();
-            self.render();
-        };
-
-        #[cfg(not(target_arch = "wasm32"))]
-        if ui.button("Open parameters").clicked() {
-            if let Some(path) = rfd::FileDialog::new()
-                .add_filter("json", &["json"])
-                .pick_file()
-            {
-                match std::fs::read_to_string(path) {
-                    Ok(text) => self.load_parameters(&text),
-                    Err(err) => {
-                        self.movie_message = Some(format!("Could not open that file: {err}"))
-                    }
-                }
+            match std::fs::read_to_string(path) {
+                Ok(text) => self.load_parameters(&text),
+                Err(err) => self.movie_message = Some(format!("Could not open that file: {err}")),
             }
         }
+    }
 
-        #[cfg(not(target_arch = "wasm32"))]
-        if ui.button("Save image").clicked() {
-            if let Some(path) = rfd::FileDialog::new()
+    #[cfg(not(target_arch = "wasm32"))]
+    fn save_image(&self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("png", &["png"])
+            .save_file()
+        {
+            let _ = std::fs::write(path, self.still_png_bytes());
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn save_parameters(&self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("json", &["json"])
+            .save_file()
+        {
+            let _ = std::fs::write(
+                path,
+                serde_json::to_string(&self.saved_parameters()).unwrap(),
+            );
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn open_parameters(&mut self, ctx: &egui::Context) {
+        let sender = self.text_channel.0.clone();
+        let task = rfd::AsyncFileDialog::new().pick_file();
+        // Context is cheap to clone, and any clones refers to the same mutable data.
+        let ctx = ctx.clone();
+        execute(async move {
+            let file = task.await;
+            if let Some(file) = file {
+                let text = file.read().await;
+                let _ = sender.send(String::from_utf8_lossy(&text).to_string());
+                ctx.request_repaint();
+            }
+        });
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn save_image(&self) {
+        let bytes = self.still_png_bytes();
+        let future = async move {
+            let file = rfd::AsyncFileDialog::new()
                 .add_filter("png", &["png"])
                 .save_file()
-            {
-                let _ = std::fs::write(path, self.still_png_bytes());
-            }
-        }
+                .await;
+            file.unwrap().write(&bytes).await
+        };
+        async_std::task::block_on(future);
+    }
 
-        #[cfg(not(target_arch = "wasm32"))]
-        if ui.button("Save parameters").clicked() {
-            if let Some(path) = rfd::FileDialog::new()
+    #[cfg(target_arch = "wasm32")]
+    fn save_parameters(&self) {
+        let bytes = serde_json::to_vec(&self.saved_parameters()).unwrap();
+        let future = async move {
+            let file = rfd::AsyncFileDialog::new()
                 .add_filter("json", &["json"])
                 .save_file()
-            {
-                let _ = std::fs::write(
-                    path,
-                    serde_json::to_string(&self.saved_parameters()).unwrap(),
-                );
-            }
-        }
-
-        #[cfg(target_arch = "wasm32")]
-        if ui.button("Open parameters").clicked() {
-            let sender = self.text_channel.0.clone();
-            let task = rfd::AsyncFileDialog::new().pick_file();
-            // Context is wrapped in an Arc so it's cheap to clone as per:
-            // > Context is cheap to clone, and any clones refers to the same mutable data (Context uses refcounting internally).
-            // Taken from https://docs.rs/egui/0.24.1/egui/struct.Context.html
-            let ctx = ui.ctx().clone();
-            execute(async move {
-                let file = task.await;
-                if let Some(file) = file {
-                    let text = file.read().await;
-                    let _ = sender.send(String::from_utf8_lossy(&text).to_string());
-                    ctx.request_repaint();
-                }
-            });
-        }
-
-        #[cfg(target_arch = "wasm32")]
-        if ui.button("Save image").clicked() {
-            let bytes = self.still_png_bytes();
-            let future = async move {
-                let file = rfd::AsyncFileDialog::new()
-                    .add_filter("png", &["png"])
-                    .save_file()
-                    .await;
-                file.unwrap().write(&bytes).await
-            };
-            async_std::task::block_on(future);
-            ui.close();
-        }
-
-        #[cfg(target_arch = "wasm32")]
-        if ui.button("Save parameters").clicked() {
-            let bytes = serde_json::to_vec(&self.saved_parameters()).unwrap();
-            let future = async move {
-                let file = rfd::AsyncFileDialog::new()
-                    .add_filter("json", &["json"])
-                    .save_file()
-                    .await;
-                file.unwrap().write(&bytes).await
-            };
-            async_std::task::block_on(future);
-            ui.close();
-        }
-
-        self.movie_ui(ui);
-
-        ui.separator();
-        ui.heading("Generation controls");
-        ui.label(
-            RichText::new(
-                "Points: how many starting points. Iterations: how many steps each point takes.",
-            )
-            .color(crate::style::MUTED)
-            .small(),
-        );
-        if ui
-            .add(egui::Slider::new(&mut self.width, 1..=4096).text("Height"))
-            .changed()
-        {
-            self.rerender = true;
-        }
-        if ui
-            .add(egui::Slider::new(&mut self.height, 1..=4096).text("Width"))
-            .changed()
-        {
-            self.rerender = true;
-        }
-        if ui
-            .add(egui::Slider::new(&mut self.num_points, 1..=5000).text("Points"))
-            .changed()
-        {
-            self.rerender = true;
-        }
-        if ui
-            .add(egui::Slider::new(&mut self.num_iterations, 1..=5000).text("Iterations"))
-            .changed()
-        {
-            self.rerender = true;
-        }
-
-        // Render transform UI
-        ui.separator();
-        ui.heading(if self.editing == START {
-            "Start transforms"
-        } else {
-            "End transforms"
-        });
-        ui.label(
-            RichText::new("Click a transform to open its settings.")
-                .color(crate::style::MUTED)
-                .small(),
-        );
-        self.render_transform_ui(ui, self.editing);
-
-        if self.rerender {
-            self.movie.stop();
-            self.render();
-            self.rerender = false;
-        }
-
-        if self.delete_triggered {
-            if self.start_ifs().len() > 1 {
-                for ifs in self.animation_sequence.ifs_vec.iter_mut() {
-                    ifs.delete_transform(self.transform_to_delete);
-                }
-                self.delete_triggered = false;
-                self.movie.stop();
-                self.render();
-            } else {
-                // cannot delete since there's only one transform left
-                self.delete_triggered = false;
-            }
-        }
-        ui.separator();
-        ui.heading("Add transform");
-        ui.label(
-            RichText::new("New transforms are added to both the start and the end.")
-                .color(crate::style::MUTED)
-                .small(),
-        );
-        egui::ComboBox::from_label("")
-            .selected_text(self.selected_transform_to_add.get_name())
-            .show_ui(ui, |ui| {
-                for t in Transform::iter() {
-                    ui.selectable_value(&mut self.selected_transform_to_add, t, t.get_name());
-                }
-            });
-
-        if ui.button("Add").clicked() {
-            for ifs in &mut self.animation_sequence.ifs_vec.iter_mut() {
-                ifs.add_transform(self.selected_transform_to_add);
-            }
-            self.movie.stop();
-            self.render();
-        }
+                .await;
+            file.unwrap().write(&bytes).await
+        };
+        async_std::task::block_on(future);
     }
 
     /// The rendered fractal, or the movie while it plays, scaled to fit the space it is given.
@@ -658,6 +689,39 @@ impl MyApp {
     }
 }
 
+/// The About tab: what the app is, how to use it, and links.
+fn about_ui(ui: &mut Ui) {
+    ui.label(
+        RichText::new("A fractal explorer for iterated function systems")
+            .color(crate::style::MUTED),
+    );
+    ui.label("An iterated function system is a small set of simple transforms. Barnsley drops a point on the page, moves it with one transform after another, picked at random, and colors every spot it lands on. Repeat that many thousands of times and a fractal appears.");
+
+    ui.heading("How to use it");
+    ui.label("• Press Randomize at the top for a fresh set of transforms. Keep pressing until something catches your eye.");
+    ui.label("• Open a transform in the Transforms tab to change its numbers, color and weight. The picture redraws as you drag.");
+    ui.label("• Weight sets how often a transform is picked, so heavier transforms show up more.");
+    ui.label(
+        "• Add a new transform at the bottom of the Transforms tab, or delete one from inside it.",
+    );
+    ui.label("• More points and iterations, in the Quality tab, give a smoother picture but take longer to draw.");
+    ui.label("• To make a movie, open the Movie tab and press Copy start to end, then tweak the End transforms. Play previews the morph and Save movie downloads a GIF.");
+    ui.label("• Save image downloads a PNG. Save parameters downloads a JSON file, with both ends of the movie, that you can load again later with Open parameters.");
+
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.hyperlink_to("User guide", "https://jmbhughes.com/blog/barnsley/");
+        ui.label("·");
+        ui.hyperlink_to("Source code", "https://github.com/jmbhughes/barnsley_gui");
+        ui.label("·");
+        ui.hyperlink_to("Rust library", "https://github.com/jmbhughes/barnsley");
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new("Made by").color(crate::style::MUTED));
+        ui.hyperlink_to("Marcus Hughes", "https://jmbhughes.com/");
+    });
+}
+
 use image::RgbImage;
 use ndarray::Array3;
 
@@ -684,33 +748,39 @@ impl eframe::App for MyApp {
         self.save_finished_gif();
 
         let screen = ui.ctx().content_rect().size();
-        if screen.x < NARROW_SCREEN_WIDTH {
-            // Phones and other narrow screens: the fractal sits on top and the controls
-            // scroll underneath it, so the picture is visible as soon as the page loads.
-            let fractal_height = screen.x.min(screen.y * 0.5);
+        let narrow = screen.x < NARROW_SCREEN_WIDTH;
+        let renders_before = self.render_count;
+
+        egui::Panel::top("top_bar")
+            .frame(
+                egui::Frame::side_top_panel(ui.style())
+                    .inner_margin(egui::Margin::symmetric(10, 8)),
+            )
+            .show(ui, |ui| self.top_bar_ui(ui, narrow));
+
+        if narrow {
+            // Phones and other narrow screens: the fractal stays pinned under the top bar and
+            // the open tab scrolls underneath it, so the picture stays in view while you edit.
+            let fractal_height = screen.x.min(screen.y * 0.45);
             egui::Panel::top("fractal")
                 .exact_size(fractal_height)
                 .resizable(false)
                 .frame(egui::Frame::new().fill(crate::style::CANVAS))
                 .show(ui, |ui| self.fractal_ui(ui));
-            let renders_before = self.render_count;
-            egui::CentralPanel::default().show(ui, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| self.controls_ui(ui));
-            });
-            // The fractal was drawn before the controls this frame, so show any change next frame.
-            if self.render_count != renders_before {
-                ui.ctx().request_repaint();
-            }
+            egui::CentralPanel::default().show(ui, |ui| self.controls_ui(ui));
         } else {
             egui::Panel::left("controls")
                 .exact_size(SIDE_PANEL_WIDTH.min(screen.x * 0.45))
-                .show(ui, |ui| {
-                    // Scroll so the transform list stays reachable on short screens.
-                    egui::ScrollArea::vertical().show(ui, |ui| self.controls_ui(ui));
-                });
+                .show(ui, |ui| self.controls_ui(ui));
             egui::CentralPanel::default()
                 .frame(egui::Frame::central_panel(ui.style()).fill(crate::style::CANVAS))
                 .show(ui, |ui| self.fractal_ui(ui));
+        }
+
+        // The top bar or the controls can change the fractal after it was drawn this frame,
+        // so show the change next frame.
+        if self.render_count != renders_before {
+            ui.ctx().request_repaint();
         }
     }
 }
