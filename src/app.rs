@@ -310,7 +310,7 @@ impl MyApp {
             );
             ui.add_space(8.0);
             if ui
-                .button(RichText::new("⟳ Randomize").strong())
+                .button(RichText::new("Randomize").strong())
                 .on_hover_text(
                     "New random numbers for the end you're editing. Randomizing the start also resets the end to match it.",
                 )
@@ -320,7 +320,7 @@ impl MyApp {
             }
             if narrow {
                 // Phones don't have room for every button, so the file actions share a menu.
-                ui.menu_button("Save ▾", |ui| {
+                ui.menu_button("Save", |ui| {
                     if ui.button("Save image").clicked() {
                         self.save_image();
                         ui.close();
