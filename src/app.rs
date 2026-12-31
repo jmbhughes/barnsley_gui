@@ -645,7 +645,6 @@ impl MyApp {
         }
 
         let bytes = self.still_png_bytes();
-        ui.ctx().forget_image("bytes://ifs.png"); // since uris are cached, we have to clear it
 
         // Scale the picture to fit the space next to the controls, keeping its shape.
         let image_size = Vec2::new(self.height as f32, self.width as f32);
@@ -653,7 +652,7 @@ impl MyApp {
         ui.centered_and_justified(|ui| {
             ui.add(
                 egui::Image::from_bytes("bytes://ifs.png", bytes)
-                    .fit_to_exact_size(image_size * scale),
+                    .fit_to_exact_size(image_size * scale).show_loading_spinner(false),
             );
         });
     }
@@ -780,6 +779,7 @@ impl eframe::App for MyApp {
         // The top bar or the controls can change the fractal after it was drawn this frame,
         // so show the change next frame.
         if self.render_count != renders_before {
+            ui.ctx().forget_image("bytes://ifs.png"); // since uris are cached, we have to clear it
             ui.ctx().request_repaint();
         }
     }
