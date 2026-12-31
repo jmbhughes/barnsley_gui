@@ -522,10 +522,10 @@ impl MyApp {
         } else {
             ui.horizontal(|ui| {
                 if self.movie.is_playing() {
-                    if ui.button(RichText::new("⏹ Stop").strong()).clicked() {
+                    if ui.button(RichText::new("Stop").strong()).clicked() {
                         self.movie.stop();
                     }
-                } else if ui.button(RichText::new("▶ Play").strong()).clicked() {
+                } else if ui.button(RichText::new("Play").strong()).clicked() {
                     self.request_movie(AfterRender::Play, now);
                 }
                 if ui.button("Save movie").clicked() {
