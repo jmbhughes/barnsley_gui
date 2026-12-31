@@ -652,7 +652,8 @@ impl MyApp {
         ui.centered_and_justified(|ui| {
             ui.add(
                 egui::Image::from_bytes("bytes://ifs.png", bytes)
-                    .fit_to_exact_size(image_size * scale).show_loading_spinner(false),
+                    .fit_to_exact_size(image_size * scale)
+                    .show_loading_spinner(false),
             );
         });
     }

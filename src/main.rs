@@ -6,7 +6,18 @@
 fn main() -> eframe::Result<()> {
     env_logger::init(); // Log to stderr (if you run with `RUST_LOG=debug`).
 
-    let native_options = eframe::NativeOptions::default();
+    let native_options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_icon(std::sync::Arc::new(egui::IconData {
+            rgba: image::load_from_memory(include_bytes!("../assets/icon-256.png"))
+                .unwrap()
+                .to_rgba8()
+                .to_vec(),
+            width: 256,
+            height: 256,
+        })),
+        ..Default::default()
+    };
+
     eframe::run_native(
         "Barnsley",
         native_options,
